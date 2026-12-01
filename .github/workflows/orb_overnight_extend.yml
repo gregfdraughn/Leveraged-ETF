@@ -1,0 +1,60 @@
+name: ORB Overnight Extend
+
+# Triggered by cron-job.org at 2:45pm America/Chicago on trading days.
+# Checks open positions: if profitable >= 1.5%, widens stop to 5% and flags
+# them to be held overnight instead of force-flattened at 3:30pm.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "orb-extend"
+  cancel-in-progress: false
+
+jobs:
+  overnight-extend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: LeveragedETFOrb
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Evaluate overnight extension
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python -m src.trading.overnight_extend
+
+      - name: Persist risk state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add LeveragedETFOrb/data/risk/
+          if git diff --cached --quiet; then
+            echo "No state changes to commit."
+            exit 0
+          fi
+          git commit -m "orb: update risk state (overnight extend) [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push; then echo "Pushed."; exit 0; fi
+            git fetch origin main
+            if ! git rebase origin/main; then git rebase --abort; exit 0; fi
+            sleep $((RANDOM % 10 + 1))
+          done
+          echo "Failed to push after 5 attempts."
+        working-directory: .

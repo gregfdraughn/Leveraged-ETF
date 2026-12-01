@@ -1,0 +1,60 @@
+name: ORB Signal and Entry
+
+# Triggered by cron-job.org at 10:30am, 11:30am, 12:30pm, 1:30pm America/Chicago.
+# Scans 4 sector underlyings (QQQ/XLK/XLF/SOXX) for the highest-RVOL ORB signal
+# and enters the matching leveraged ETF wrapper if one fires.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "orb-signal"
+  cancel-in-progress: false
+
+jobs:
+  signal-and-entry:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: LeveragedETFOrb
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Run signal and entry
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python -m src.trading.signal_and_entry
+
+      - name: Persist trade log / risk state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add LeveragedETFOrb/data/orders/trade_log.csv LeveragedETFOrb/data/risk/
+          if git diff --cached --quiet; then
+            echo "No state changes to commit."
+            exit 0
+          fi
+          git commit -m "orb: update trade log / risk state [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push; then echo "Pushed."; exit 0; fi
+            git fetch origin main
+            if ! git rebase origin/main; then git rebase --abort; exit 0; fi
+            sleep $((RANDOM % 10 + 1))
+          done
+          echo "Failed to push after 5 attempts."
+        working-directory: .

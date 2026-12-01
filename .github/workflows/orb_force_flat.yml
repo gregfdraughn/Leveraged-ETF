@@ -1,0 +1,78 @@
+name: ORB Force Flat
+
+# Triggered by cron-job.org at 3:30pm America/Chicago on trading days.
+# Closes all open leveraged ETF positions (skips overnight-extended ones).
+# Then builds and deploys the dashboard to GitHub Pages.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "orb-force-flat-pages"
+  cancel-in-progress: false
+
+jobs:
+  force-flat:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: LeveragedETFOrb
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Force flat all positions
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python -m src.trading.force_flat
+
+      - name: Persist trade log / risk state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add LeveragedETFOrb/data/orders/trade_log.csv LeveragedETFOrb/data/risk/
+          if git diff --cached --quiet; then
+            echo "No state changes to commit."
+            exit 0
+          fi
+          git commit -m "orb: update trade log / risk state (force-flat) [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push; then echo "Pushed."; exit 0; fi
+            git fetch origin main
+            if ! git rebase origin/main; then git rebase --abort; exit 0; fi
+            sleep $((RANDOM % 10 + 1))
+          done
+          echo "Failed to push after 5 attempts."
+        working-directory: .
+
+      - name: Build dashboard
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
+        run: python -m src.dashboard.build_dashboard
+
+      - uses: actions/configure-pages@v6.0.0
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: LeveragedETFOrb/public
+      - uses: actions/deploy-pages@v5.0.1
+        id: deployment
