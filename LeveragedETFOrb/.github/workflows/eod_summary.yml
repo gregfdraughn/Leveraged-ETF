@@ -1,0 +1,44 @@
+name: EOD Summary
+
+# Triggered by cron-job.org at 4:00pm America/Chicago.
+# Sends the day's P&L summary via ntfy notification.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "orb-eod-summary"
+  cancel-in-progress: false
+
+jobs:
+  eod-summary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Run EOD summary
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python -m src.trading.eod_summary
+
+      - name: Persist EOD summary state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/risk/eod_summary_state.json
+          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
+          git commit -m "Update EOD summary state [skip ci]"
+          git push || echo "Push failed -- not fatal for EOD summary"

@@ -1,0 +1,47 @@
+name: Overnight Extend
+
+# Triggered by cron-job.org at 2:45pm America/Chicago on trading days.
+# Evaluates whether open intraday positions are profitable enough to carry overnight.
+# Winning positions get their stop widened to 5% and are skipped by force_flat at 3:30pm.
+on:
+  workflow_dispatch: {}
+
+jobs:
+  overnight-extend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Evaluate overnight extension
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python -m src.trading.overnight_extend
+
+      - name: Persist risk state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/risk/
+          if git diff --cached --quiet; then
+            echo "No state changes to commit."
+            exit 0
+          fi
+          git commit -m "Update risk state (overnight-extend) [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push; then echo "Pushed."; exit 0; fi
+            git fetch origin main
+            if ! git rebase origin/main; then git rebase --abort; exit 0; fi
+            sleep $((RANDOM % 10 + 1))
+          done
+          echo "Failed to push after 5 attempts."
