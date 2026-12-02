@@ -117,20 +117,25 @@ def scan_universe(bars_by_underlying: dict[str, pd.DataFrame]) -> dict:
       underlying   str -- e.g. "SOXX"
       bull_symbol  str -- e.g. "SOXL"
       bear_symbol  str -- e.g. "SOXS"
-    or {"direction": None} if no sector has a valid signal.
+      all_sectors  dict -- per-sector {rvol, direction} for every scanned underlying
+    or {"direction": None, "all_sectors": {}} if no sector has a valid signal.
     """
+    all_sectors: dict = {}
     best: dict | None = None
     for underlying, df in bars_by_underlying.items():
         if underlying not in ETF_UNIVERSE:
             continue
         sig = compute_signal(df)
+        all_sectors[underlying] = sig
         if sig["direction"] is None:
             continue
         if best is None or (sig["rvol"] or 0) > (best["rvol"] or 0):
             pair = ETF_UNIVERSE[underlying]
             best = {**sig, "underlying": underlying,
                     "bull_symbol": pair["bull"], "bear_symbol": pair["bear"]}
-    return best or {"direction": None}
+    result = best or {"direction": None}
+    result["all_sectors"] = all_sectors
+    return result
 
 
 def overnight_direction(df_1d: pd.DataFrame) -> str | None:

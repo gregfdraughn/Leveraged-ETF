@@ -75,6 +75,7 @@ def run() -> None:
         f"or_high={signal.get('or_high')}, or_low={signal.get('or_low')}, "
         f"latest={signal.get('latest_price')}"
     )
+    rm.append_scan_metrics(dt.datetime.now(dt.timezone.utc).isoformat(), signal)
 
     if signal["direction"] is None:
         executor.log_trade(None, underlying, STRATEGY_NAME, 0, note="no_signal")

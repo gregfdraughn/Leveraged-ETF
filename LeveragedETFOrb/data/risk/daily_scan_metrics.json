@@ -1,0 +1,28 @@
+{
+  "scan_date": "2026-12-02",
+  "scans": [
+    {
+      "scan_time": "2026-12-02T20:15:24.647924+00:00",
+      "sectors": {
+        "QQQ": {
+          "rvol": 0.010320472161601393,
+          "direction": null
+        },
+        "XLK": {
+          "rvol": 0.741469867793509,
+          "direction": null
+        },
+        "XLF": {
+          "rvol": 0.0016357999492609908,
+          "direction": null
+        },
+        "SOXX": {
+          "rvol": 0.4739491862779534,
+          "direction": null
+        }
+      },
+      "best_sector": null,
+      "direction": null
+    }
+  ]
+}

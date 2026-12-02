@@ -12,6 +12,7 @@ _DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "risk"
 HALT_STATE_PATH = _DATA_DIR / "halt_state.json"
 DAILY_LOSS_STATE_PATH = _DATA_DIR / "daily_loss_state.json"
 TRAILING_STOPS_PATH = _DATA_DIR / "trailing_stops.json"
+SCAN_METRICS_PATH = _DATA_DIR / "daily_scan_metrics.json"
 
 
 # ---------------------------------------------------------------------------
@@ -176,3 +177,30 @@ def flatten_position(trading_client: TradingClient, symbol: str) -> None:
 def flatten_all_positions(trading_client: TradingClient, symbols: list[str]) -> None:
     for symbol in symbols:
         flatten_position(trading_client, symbol)
+
+
+# ---------------------------------------------------------------------------
+# Daily scan metrics (per-scan RVOL breakdown -- resets each calendar day)
+# ---------------------------------------------------------------------------
+
+def append_scan_metrics(scan_time: str, signal: dict) -> None:
+    today = dt.date.today().isoformat()
+    data = json.loads(SCAN_METRICS_PATH.read_text()) if SCAN_METRICS_PATH.exists() else {}
+    if data.get("scan_date") != today:
+        data = {"scan_date": today, "scans": []}
+    data["scans"].append({
+        "scan_time": scan_time,
+        "sectors": {
+            u: {"rvol": s.get("rvol"), "direction": s.get("direction")}
+            for u, s in signal.get("all_sectors", {}).items()
+        },
+        "best_sector": signal.get("underlying"),
+        "direction": signal.get("direction"),
+    })
+    SCAN_METRICS_PATH.write_text(json.dumps(data, indent=2))
+
+
+def get_scan_metrics() -> dict:
+    if not SCAN_METRICS_PATH.exists():
+        return {}
+    return json.loads(SCAN_METRICS_PATH.read_text())

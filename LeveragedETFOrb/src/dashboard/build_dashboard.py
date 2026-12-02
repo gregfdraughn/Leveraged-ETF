@@ -82,6 +82,7 @@ PAGE_TEMPLATE = """<!DOCTYPE html>
     <h2>Equity vs. TQQQ Buy &amp; Hold</h2>
     {equity_svg}
   </div>
+  {scan_metrics_card}
   <div class="card">
     <h2>Recent Activity ({trade_count} entries)</h2>
     <div class="table-wrap">
@@ -189,6 +190,55 @@ def build_benchmark_series(symbol: str, dates) -> list[float] | None:
     return [c / base for c in aligned]
 
 
+def build_scan_metrics_html(scan_data: dict) -> str:
+    scans = scan_data.get("scans", [])
+    underlyings = list(tqqq_orb.ETF_UNIVERSE.keys())
+
+    if not scans:
+        body = '<tr><td colspan="6" class="muted">No scans run yet today.</td></tr>'
+    else:
+        rows = []
+        for scan in reversed(scans):
+            try:
+                ts = dt.datetime.fromisoformat(scan["scan_time"]).astimezone(ZoneInfo("America/Chicago"))
+                time_str = ts.strftime("%H:%M CT")
+            except Exception:
+                time_str = scan.get("scan_time", "")[:16]
+
+            direction = scan.get("direction")
+            if direction == "bull":
+                sig_cell = '<td class="side-buy">Bull &#9650;</td>'
+            elif direction == "bear":
+                sig_cell = '<td class="side-sell">Bear &#9660;</td>'
+            else:
+                sig_cell = '<td class="muted">&mdash;</td>'
+
+            sector_cells = ""
+            for u in underlyings:
+                rvol = scan.get("sectors", {}).get(u, {}).get("rvol")
+                if rvol is None:
+                    sector_cells += '<td class="num muted">&mdash;</td>'
+                else:
+                    cls = "positive" if rvol >= tqqq_orb.RVOL_THRESHOLD else (
+                        "" if rvol >= 1.5 else "negative"
+                    )
+                    sector_cells += f'<td class="num {cls}">{rvol:.2f}x</td>'
+
+            rows.append(f"<tr><td>{html.escape(time_str)}</td>{sector_cells}{sig_cell}</tr>")
+        body = "\n".join(rows)
+
+    header_cells = "".join(f'<th class="num">{html.escape(u)}</th>' for u in underlyings)
+    return (
+        '<div class="card">'
+        f'<h2>Today\'s Scan Activity <span style="font-weight:400;font-size:.85rem;color:var(--muted)">'
+        f'(threshold: {tqqq_orb.RVOL_THRESHOLD:.1f}x RVOL)</span></h2>'
+        '<div class="table-wrap"><table>'
+        f'<thead><tr><th>Time</th>{header_cells}<th>Signal</th></tr></thead>'
+        f'<tbody>{body}</tbody>'
+        '</table></div></div>'
+    )
+
+
 def run() -> None:
     trading_client = get_alpaca_trading_client()
 
@@ -232,6 +282,8 @@ def run() -> None:
 
     equity_svg = build_chart_svg(dates, equity_series, benchmark_series)
     sharpe = compute_sharpe(equity_series)
+
+    scan_data = rm.get_scan_metrics()
 
     if not TRADE_LOG_PATH.exists():
         trades = []
@@ -280,6 +332,7 @@ def run() -> None:
         trade_count=len(trades),
         trade_rows="\n".join(trade_row(t) for t in trades) if trades else
             '<tr><td colspan="6" class="muted">No activity logged yet.</td></tr>',
+        scan_metrics_card=build_scan_metrics_html(scan_data),
     )
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
