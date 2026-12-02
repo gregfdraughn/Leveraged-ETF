@@ -70,9 +70,9 @@ jobs:
           ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
         run: python -m src.dashboard.build_dashboard
 
-      - uses: actions/configure-pages@v6.0.0
-      - uses: actions/upload-pages-artifact@v5.0.0
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: LeveragedETFOrb/public
-      - uses: actions/deploy-pages@v5.0.1
+      - uses: actions/deploy-pages@v4
         id: deployment
