@@ -6,3 +6,4 @@ timestamp,symbol,strategy,signal,side,qty,limit_price,client_order_id,status,fil
 2026-12-01T18:31:27.435357+00:00,QQQ,orb,0,,0,,,no_signal,,,
 2026-12-01T19:31:23.662201+00:00,QQQ,orb,0,,0,,,no_signal,,,
 2026-12-02T16:31:24.376240+00:00,QQQ,orb,0,,0,,,no_signal,,,
+2026-12-02T17:31:16.596560+00:00,QQQ,orb,0,,0,,,no_signal,,,
