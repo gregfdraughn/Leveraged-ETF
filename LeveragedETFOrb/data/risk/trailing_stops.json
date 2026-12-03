@@ -1,1 +1,9 @@
-{}
+{
+  "SOXL": {
+    "entry_price": 48.01,
+    "current_stop": 47.0498,
+    "highest_price": 48.01,
+    "qty": 520,
+    "entry_time": "2026-12-03T16:31:25.773735+00:00"
+  }
+}
