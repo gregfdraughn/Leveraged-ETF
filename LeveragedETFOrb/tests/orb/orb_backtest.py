@@ -15,6 +15,7 @@ import statistics
 
 import numpy as np
 import pandas as pd
+from scipy import stats as scipy_stats
 
 from src.data.market_data import get_bars
 from src.data.economic_calendar import _ALL_EVENTS
@@ -311,6 +312,84 @@ def _metrics(daily_returns, trade_log, n_days) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Statistical significance
+# ---------------------------------------------------------------------------
+
+def _stat_tests(daily_returns: list, trade_log: list, label: str, n_bootstrap: int = 10_000) -> None:
+    """
+    Three tests on a return series:
+      1. One-sample t-test: H0 = mean trade return is zero (one-sided, > 0)
+      2. Bootstrap Sharpe 95% CI (resample daily returns with replacement)
+      3. Permutation test on cumulative return (shuffle daily returns, compare to observed)
+    """
+    trade_returns = [t["net"] for t in trade_log]
+    active_daily  = [r for r in daily_returns if r != 0.0]
+
+    print(f"\n{'='*60}")
+    print(f"STATISTICAL TESTS — {label}")
+    print(f"{'='*60}")
+    print(f"  Trade-level sample:  n={len(trade_returns)}")
+    print(f"  Active trading days: n={len(active_daily)}")
+
+    # 1. t-test on individual trade returns
+    if len(trade_returns) >= 5:
+        t_stat, p_two = scipy_stats.ttest_1samp(trade_returns, popmean=0.0)
+        p_one = p_two / 2 if t_stat > 0 else 1.0 - p_two / 2
+        mean_r = statistics.mean(trade_returns)
+        se     = scipy_stats.sem(trade_returns)
+        ci_lo  = mean_r - 1.96 * se
+        ci_hi  = mean_r + 1.96 * se
+        sig    = "***" if p_one < 0.01 else ("**" if p_one < 0.05 else ("*" if p_one < 0.10 else ""))
+        print(f"\n  [1] One-sample t-test (H0: mean trade return = 0, H1: > 0)")
+        print(f"      mean return:  {mean_r:+.4%}")
+        print(f"      95% CI:       [{ci_lo:+.4%}, {ci_hi:+.4%}]")
+        print(f"      t-statistic:  {t_stat:.3f}")
+        print(f"      p-value:      {p_one:.4f}  {sig}")
+    else:
+        print("\n  [1] t-test: insufficient trades.")
+
+    # 2. Bootstrap Sharpe 95% CI
+    if len(active_daily) >= 10:
+        rng = np.random.default_rng(42)
+        arr = np.array(active_daily)
+        boot_sharpes = []
+        for _ in range(n_bootstrap):
+            sample = rng.choice(arr, size=len(arr), replace=True)
+            std = sample.std(ddof=1)
+            if std > 0:
+                boot_sharpes.append(sample.mean() / std * math.sqrt(BARS_PER_YEAR))
+        boot_sharpes = np.array(boot_sharpes)
+        ci_lo_sh, ci_hi_sh = np.percentile(boot_sharpes, [2.5, 97.5])
+        observed_sharpe = arr.mean() / arr.std(ddof=1) * math.sqrt(BARS_PER_YEAR)
+        p_sharpe = float((boot_sharpes <= 0).mean())
+        print(f"\n  [2] Bootstrap Sharpe ratio ({n_bootstrap:,} resamples)")
+        print(f"      observed Sharpe:  {observed_sharpe:.3f}")
+        print(f"      95% CI:           [{ci_lo_sh:.3f}, {ci_hi_sh:.3f}]")
+        print(f"      P(Sharpe <= 0):   {p_sharpe:.4f}")
+    else:
+        print("\n  [2] Bootstrap Sharpe: insufficient active days.")
+
+    # 3. Permutation test on cumulative return
+    if len(daily_returns) >= 20:
+        rng2 = np.random.default_rng(99)
+        arr_all = np.array(daily_returns)
+        observed_cum = float(np.prod(1 + arr_all)) - 1
+        perm_cums = []
+        for _ in range(n_bootstrap):
+            shuffled = rng2.permutation(arr_all)
+            perm_cums.append(float(np.prod(1 + shuffled)) - 1)
+        perm_cums = np.array(perm_cums)
+        p_perm = float((perm_cums >= observed_cum).mean())
+        print(f"\n  [3] Permutation test on cumulative return ({n_bootstrap:,} shuffles)")
+        print(f"      observed cumulative return: {observed_cum:+.2%}")
+        print(f"      p-value (H0: returns random): {p_perm:.4f}  {'***' if p_perm < 0.01 else ('**' if p_perm < 0.05 else ('*' if p_perm < 0.10 else ''))}")
+    else:
+        print("\n  [3] Permutation test: insufficient data.")
+
+    print(f"\n  Significance: *** p<0.01  ** p<0.05  * p<0.10")
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -436,6 +515,18 @@ def run_backtest() -> None:
         print("\nTop 5 macro overnight trades:")
         for t in sorted(overnight_trades, key=lambda x: x["net"], reverse=True)[:5]:
             print(f"  {t['date']}→{t['next_date']}  {t['direction']:4}  {t['etf']:4}  net={t['net']:+.2%}")
+
+    # --- Statistical significance tests on the best configurations ---
+    if best_thresh is not None:
+        intra_ret = all_results[best_thresh][2]
+        trades    = all_results[best_thresh][1]
+        _stat_tests(intra_ret, trades, f"INTRADAY ONLY, RVOL >= {best_thresh}x")
+
+    if best_ext_thresh is not None:
+        _, _, combined_ext = all_ext_results[best_ext_thresh]
+        trades_ext = all_results[best_ext_thresh][1]
+        _stat_tests(combined_ext, trades_ext,
+                    f"INTRADAY + OVERNIGHT EXTENSION, RVOL >= {best_ext_thresh}x")
 
 
 if __name__ == "__main__":
