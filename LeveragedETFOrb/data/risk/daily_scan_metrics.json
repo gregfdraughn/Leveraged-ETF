@@ -1,28 +1,28 @@
 {
-  "scan_date": "2026-12-11",
+  "scan_date": "2026-12-14",
   "scans": [
     {
-      "scan_time": "2026-12-11T16:31:32.936641+00:00",
+      "scan_time": "2026-12-14T16:31:25.740530+00:00",
       "sectors": {
         "QQQ": {
-          "rvol": 3.610694729421835,
-          "direction": "bull"
+          "rvol": 2.119262077292001,
+          "direction": null
         },
         "XLK": {
-          "rvol": 1.5901205574988804,
+          "rvol": 0.790092002082667,
           "direction": null
         },
         "XLF": {
-          "rvol": 2.0940516464124164,
-          "direction": "bull"
+          "rvol": 0.9210622263086403,
+          "direction": null
         },
         "SOXX": {
-          "rvol": 0.26369683832872415,
+          "rvol": 0.12813325858893249,
           "direction": null
         }
       },
-      "best_sector": "QQQ",
-      "direction": "bull"
+      "best_sector": null,
+      "direction": null
     }
   ]
 }
