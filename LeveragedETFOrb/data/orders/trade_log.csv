@@ -21,3 +21,4 @@ timestamp,symbol,strategy,signal,side,qty,limit_price,client_order_id,status,fil
 2026-12-14T16:31:25.741072+00:00,QQQ,orb,0,,0,,,no_signal,,,
 2026-12-14T17:31:31.094940+00:00,SQQQ,orb,1,buy,507,48.71,SQQQ-orb-2026-12-14,filled,507,48.657317,2026-12-14T17:31:29.631758+00:00
 2026-12-14T21:31:29.758101+00:00,SQQQ,orb,0,,0,,,force_flat,,,
+2026-12-15T16:31:26.203247+00:00,QQQ,orb,0,,0,,,no_signal,,,

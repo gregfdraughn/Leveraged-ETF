@@ -1,51 +1,28 @@
 {
-  "scan_date": "2026-12-14",
+  "scan_date": "2026-12-15",
   "scans": [
     {
-      "scan_time": "2026-12-14T16:31:25.740530+00:00",
+      "scan_time": "2026-12-15T16:31:26.202666+00:00",
       "sectors": {
         "QQQ": {
-          "rvol": 2.119262077292001,
+          "rvol": 0.00930305649406773,
           "direction": null
         },
         "XLK": {
-          "rvol": 0.790092002082667,
+          "rvol": 0.8371543226679762,
           "direction": null
         },
         "XLF": {
-          "rvol": 0.9210622263086403,
+          "rvol": 0.9708055881561437,
           "direction": null
         },
         "SOXX": {
-          "rvol": 0.12813325858893249,
+          "rvol": 0.5496803802655302,
           "direction": null
         }
       },
       "best_sector": null,
       "direction": null
-    },
-    {
-      "scan_time": "2026-12-14T17:31:26.269572+00:00",
-      "sectors": {
-        "QQQ": {
-          "rvol": 2.119262077292001,
-          "direction": "bear"
-        },
-        "XLK": {
-          "rvol": 0.790092002082667,
-          "direction": null
-        },
-        "XLF": {
-          "rvol": 0.9210622263086403,
-          "direction": null
-        },
-        "SOXX": {
-          "rvol": 0.12813325858893249,
-          "direction": null
-        }
-      },
-      "best_sector": "QQQ",
-      "direction": "bear"
     }
   ]
 }
