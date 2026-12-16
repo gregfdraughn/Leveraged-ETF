@@ -46,6 +46,29 @@
       },
       "best_sector": null,
       "direction": null
+    },
+    {
+      "scan_time": "2026-12-16T19:32:08.650574+00:00",
+      "sectors": {
+        "QQQ": {
+          "rvol": 2.450597667466699,
+          "direction": "bull"
+        },
+        "XLK": {
+          "rvol": 0.6983006636234608,
+          "direction": null
+        },
+        "XLF": {
+          "rvol": 0.8221948189750549,
+          "direction": null
+        },
+        "SOXX": {
+          "rvol": 0.11856384758808625,
+          "direction": null
+        }
+      },
+      "best_sector": "QQQ",
+      "direction": "bull"
     }
   ]
 }
