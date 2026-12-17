@@ -30,3 +30,4 @@ timestamp,symbol,strategy,signal,side,qty,limit_price,client_order_id,status,fil
 2026-12-16T19:32:10.768123+00:00,TQQQ,orb,1,buy,536,45.61,TQQQ-orb-2026-12-16,filled,536,45.56,2026-12-16T19:32:09.343223+00:00
 2026-12-16T21:31:32.177674+00:00,TQQQ,orb,0,,0,,,force_flat,,,
 2026-12-17T16:31:27.429519+00:00,QQQ,orb,0,,0,,,no_signal,,,
+2026-12-17T17:31:25.355656+00:00,QQQ,orb,0,,0,,,no_signal,,,
