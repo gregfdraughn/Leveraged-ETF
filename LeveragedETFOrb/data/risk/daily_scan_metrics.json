@@ -1,74 +1,28 @@
 {
-  "scan_date": "2026-12-16",
+  "scan_date": "2026-12-17",
   "scans": [
     {
-      "scan_time": "2026-12-16T16:31:24.134447+00:00",
+      "scan_time": "2026-12-17T16:31:27.429088+00:00",
       "sectors": {
         "QQQ": {
-          "rvol": 2.450597667466699,
-          "direction": "bear"
-        },
-        "XLK": {
-          "rvol": 0.6983006636234608,
-          "direction": null
-        },
-        "XLF": {
-          "rvol": 0.8221948189750549,
-          "direction": null
-        },
-        "SOXX": {
-          "rvol": 0.11856384758808625,
-          "direction": null
-        }
-      },
-      "best_sector": "QQQ",
-      "direction": "bear"
-    },
-    {
-      "scan_time": "2026-12-16T18:31:20.141562+00:00",
-      "sectors": {
-        "QQQ": {
-          "rvol": 2.450597667466699,
+          "rvol": 0.01598288618495456,
           "direction": null
         },
         "XLK": {
-          "rvol": 0.6983006636234608,
+          "rvol": 1.1690007640920559,
           "direction": null
         },
         "XLF": {
-          "rvol": 0.8221948189750549,
+          "rvol": 1.0002070117848851,
           "direction": null
         },
         "SOXX": {
-          "rvol": 0.11856384758808625,
+          "rvol": 0.27671791951404706,
           "direction": null
         }
       },
       "best_sector": null,
       "direction": null
-    },
-    {
-      "scan_time": "2026-12-16T19:32:08.650574+00:00",
-      "sectors": {
-        "QQQ": {
-          "rvol": 2.450597667466699,
-          "direction": "bull"
-        },
-        "XLK": {
-          "rvol": 0.6983006636234608,
-          "direction": null
-        },
-        "XLF": {
-          "rvol": 0.8221948189750549,
-          "direction": null
-        },
-        "SOXX": {
-          "rvol": 0.11856384758808625,
-          "direction": null
-        }
-      },
-      "best_sector": "QQQ",
-      "direction": "bull"
     }
   ]
 }
