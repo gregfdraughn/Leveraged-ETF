@@ -1,92 +1,23 @@
 {
-  "scan_date": "2026-12-18",
+  "scan_date": "2026-12-21",
   "scans": [
     {
-      "scan_time": "2026-12-18T16:31:23.073514+00:00",
+      "scan_time": "2026-12-21T16:31:21.875537+00:00",
       "sectors": {
         "QQQ": {
-          "rvol": 0.003675469643343316,
+          "rvol": 0.0024564408219523927,
           "direction": null
         },
         "XLK": {
-          "rvol": 0.7882788505035594,
+          "rvol": 1.1372014692210386,
           "direction": null
         },
         "XLF": {
-          "rvol": 0.5290624901703233,
+          "rvol": 0.0007653965833185072,
           "direction": null
         },
         "SOXX": {
-          "rvol": 0.2140555685267336,
-          "direction": null
-        }
-      },
-      "best_sector": null,
-      "direction": null
-    },
-    {
-      "scan_time": "2026-12-18T17:31:17.857985+00:00",
-      "sectors": {
-        "QQQ": {
-          "rvol": 0.003675469643343316,
-          "direction": null
-        },
-        "XLK": {
-          "rvol": 0.7882788505035594,
-          "direction": null
-        },
-        "XLF": {
-          "rvol": 0.5290624901703233,
-          "direction": null
-        },
-        "SOXX": {
-          "rvol": 0.2140555685267336,
-          "direction": null
-        }
-      },
-      "best_sector": null,
-      "direction": null
-    },
-    {
-      "scan_time": "2026-12-18T18:31:20.300618+00:00",
-      "sectors": {
-        "QQQ": {
-          "rvol": 0.003675469643343316,
-          "direction": null
-        },
-        "XLK": {
-          "rvol": 0.7882788505035594,
-          "direction": null
-        },
-        "XLF": {
-          "rvol": 0.5290624901703233,
-          "direction": null
-        },
-        "SOXX": {
-          "rvol": 0.2140555685267336,
-          "direction": null
-        }
-      },
-      "best_sector": null,
-      "direction": null
-    },
-    {
-      "scan_time": "2026-12-18T19:31:37.448351+00:00",
-      "sectors": {
-        "QQQ": {
-          "rvol": 0.003675469643343316,
-          "direction": null
-        },
-        "XLK": {
-          "rvol": 0.7882788505035594,
-          "direction": null
-        },
-        "XLF": {
-          "rvol": 0.5290624901703233,
-          "direction": null
-        },
-        "SOXX": {
-          "rvol": 0.2140555685267336,
+          "rvol": 0.14958753437213565,
           "direction": null
         }
       },
