@@ -1,0 +1,60 @@
+name: ORB Biweekly Snapshot
+
+# Triggered by cron-job.org on 1st and 15th of each month at 5:00pm CT (23:00 UTC).
+# Runs the strategy advisor: significance check, signal quality analysis, walk-forward
+# validation, and optional parameter update — all gated on Δt-statistic.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "orb-advisor"
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: LeveragedETFOrb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt && pip install -e .
+
+      - name: Run strategy advisor
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python -m src.analysis.strategy_advisor
+
+      - name: Persist evolution state
+        working-directory: .
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add LeveragedETFOrb/src/strategy/params.json \
+                  LeveragedETFOrb/data/strategy_evolution/
+          if git diff --cached --quiet; then
+            echo "No changes."
+            exit 0
+          fi
+          VERSION=$(python3 -c "import json; print(json.load(open('LeveragedETFOrb/src/strategy/params.json'))['_version'])")
+          git commit -m "orb: advisor v${VERSION} [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push; then exit 0; fi
+            git fetch origin main
+            git rebase origin/main || { git rebase --abort; exit 0; }
+            sleep $((RANDOM % 10 + 1))
+          done
+          echo "Failed to push after 5 attempts."

@@ -1,4 +1,6 @@
 import datetime as dt
+import json
+from pathlib import Path
 
 import pandas as pd
 
@@ -22,18 +24,20 @@ UNDERLYING  = "QQQ"
 
 ALL_ETF_SYMBOLS = [sym for pair in ETF_UNIVERSE.values() for sym in (pair["bull"], pair["bear"])]
 
-ORB_WINDOW_MIN             = 30    # first 30 min of session (9:30–10:00 CT)
-RVOL_THRESHOLD             = 2.0   # RVOL must be >= 2x for a signal to fire
-RVOL_LOOKBACK_DAYS         = 20    # denominator window for RVOL
-MACRO_TREND_WINDOW         = 20    # SMA period for overnight direction
+ORB_WINDOW_MIN     = 30  # first 30 min of session (9:30–10:00 CT) -- not tunable
+RVOL_LOOKBACK_DAYS = 20  # denominator window for RVOL -- not tunable
+MACRO_TREND_WINDOW = 20  # SMA period for overnight direction -- not tunable
 
-TARGET_ALLOCATION_PCT      = 0.25  # 25% of NAV per trade
-TRAILING_STOP_PCT          = 0.02  # 2% trailing stop from highest price
-AGGRESSIVE_STOP_PCT        = 0.01  # tighten to 1% once up >= PROFIT_AGGRESSIVE_THRESHOLD
-PROFIT_AGGRESSIVE_THRESHOLD = 0.05
-OVERNIGHT_STOP_PCT         = 0.05  # 5% stop overnight -- wider since we can't monitor
-EXTEND_PROFIT_MIN          = 0.015 # 1.5% unrealized profit required to extend intraday position overnight
-MACRO_POSITION_CAP_PCT     = 0.50  # cap exposure at 50% NAV on intraday macro event days
+# Tunable strategy parameters — loaded from params.json so the advisor can update them.
+_PARAMS = json.loads((Path(__file__).parent / "params.json").read_text())
+RVOL_THRESHOLD              = float(_PARAMS["rvol_threshold"])
+TRAILING_STOP_PCT           = float(_PARAMS["trailing_stop_pct"])
+AGGRESSIVE_STOP_PCT         = float(_PARAMS["aggressive_stop_pct"])
+PROFIT_AGGRESSIVE_THRESHOLD = float(_PARAMS["profit_aggressive_threshold"])
+OVERNIGHT_STOP_PCT          = float(_PARAMS["overnight_stop_pct"])
+EXTEND_PROFIT_MIN           = float(_PARAMS["extend_profit_min"])
+TARGET_ALLOCATION_PCT       = float(_PARAMS["target_allocation_pct"])
+MACRO_POSITION_CAP_PCT      = float(_PARAMS["macro_position_cap_pct"])
 
 
 def _session_open_cutoff(df: pd.DataFrame) -> pd.Timestamp:

@@ -1,0 +1,13 @@
+{
+  "rvol_threshold": 2.0,
+  "trailing_stop_pct": 0.02,
+  "aggressive_stop_pct": 0.01,
+  "profit_aggressive_threshold": 0.05,
+  "overnight_stop_pct": 0.05,
+  "extend_profit_min": 0.015,
+  "target_allocation_pct": 0.25,
+  "macro_position_cap_pct": 0.50,
+  "_version": 1,
+  "_last_modified": "2026-12-01",
+  "_last_modified_by": "initial"
+}

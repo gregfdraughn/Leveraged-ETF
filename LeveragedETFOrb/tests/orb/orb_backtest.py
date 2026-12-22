@@ -19,11 +19,10 @@ from scipy import stats as scipy_stats
 
 from src.data.market_data import get_bars
 from src.data.economic_calendar import _ALL_EVENTS
+import src.strategy.tqqq_orb as _orb_module
 from src.strategy.tqqq_orb import (
     ETF_UNIVERSE, BULL_SYMBOL, BEAR_SYMBOL, UNDERLYING,
     ORB_WINDOW_MIN, RVOL_LOOKBACK_DAYS, MACRO_TREND_WINDOW,
-    TRAILING_STOP_PCT, AGGRESSIVE_STOP_PCT, PROFIT_AGGRESSIVE_THRESHOLD,
-    OVERNIGHT_STOP_PCT, EXTEND_PROFIT_MIN,
 )
 
 BACKTEST_START  = dt.date(2024, 1, 1)
@@ -38,6 +37,17 @@ MACRO_DATES     = set(_ALL_EVENTS.keys())
 
 # Bar index approximately corresponding to 2:30pm CT (session open + 5h = 20 × 15-min bars)
 EXTEND_CHECK_BAR = 20
+
+
+def _default_params() -> dict:
+    return {
+        "rvol_threshold":              _orb_module.RVOL_THRESHOLD,
+        "trailing_stop_pct":           _orb_module.TRAILING_STOP_PCT,
+        "aggressive_stop_pct":         _orb_module.AGGRESSIVE_STOP_PCT,
+        "profit_aggressive_threshold": _orb_module.PROFIT_AGGRESSIVE_THRESHOLD,
+        "overnight_stop_pct":          _orb_module.OVERNIGHT_STOP_PCT,
+        "extend_profit_min":           _orb_module.EXTEND_PROFIT_MIN,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -103,13 +113,17 @@ def _signal(bars_today: pd.DataFrame) -> dict:
 # Trade simulation
 # ---------------------------------------------------------------------------
 
-def _simulate(df_etf_today: pd.DataFrame) -> dict | None:
+def _simulate(df_etf_today: pd.DataFrame, params: dict) -> dict | None:
     """Standard intraday simulate with trailing stop, force-flat at session end."""
     if len(df_etf_today) <= ORB_BARS:
         return None
+    trailing_stop_pct           = params["trailing_stop_pct"]
+    aggressive_stop_pct         = params["aggressive_stop_pct"]
+    profit_aggressive_threshold = params["profit_aggressive_threshold"]
+
     entry_idx   = min(ORB_BARS, len(df_etf_today) - 1)
     entry_price = float(df_etf_today.iloc[entry_idx]["close"])
-    stop        = entry_price * (1 - TRAILING_STOP_PCT)
+    stop        = entry_price * (1 - trailing_stop_pct)
     highest     = entry_price
     exit_price  = None
     exit_reason = "force_flat"
@@ -119,14 +133,13 @@ def _simulate(df_etf_today: pd.DataFrame) -> dict | None:
         bar_abs = entry_idx + 1 + i
         p       = float(bar["close"])
         pnl_pct = (p - entry_price) / entry_price
-        dist    = AGGRESSIVE_STOP_PCT if pnl_pct >= PROFIT_AGGRESSIVE_THRESHOLD else TRAILING_STOP_PCT
+        dist    = aggressive_stop_pct if pnl_pct >= profit_aggressive_threshold else trailing_stop_pct
         highest = max(highest, p)
         stop    = max(stop, highest * (1 - dist))
         if p < stop:
             exit_price  = p
             exit_reason = "stop_triggered"
             break
-        # Record profitability at the extend-check bar
         if bar_abs == EXTEND_CHECK_BAR and profit_at_extend_bar is None:
             profit_at_extend_bar = pnl_pct
 
@@ -145,18 +158,14 @@ def _simulate(df_etf_today: pd.DataFrame) -> dict | None:
     }
 
 
-def _simulate_overnight_ext(result: dict, df_etf_next: pd.DataFrame) -> float:
-    """
-    Given an intraday result that qualifies for extension (profitable at the extend bar,
-    not yet stopped), compute the overnight return: hold at today's close to tomorrow's
-    first bar, capped by OVERNIGHT_STOP_PCT.
-    """
+def _simulate_overnight_ext(result: dict, df_etf_next: pd.DataFrame, params: dict) -> float:
+    """Hold today's close to tomorrow's first bar, capped by overnight_stop_pct."""
     if df_etf_next.empty:
         return 0.0
     entry_price = result["last_price"]
     next_open   = float(df_etf_next.iloc[0]["close"])
     raw_return  = (next_open - entry_price) / entry_price
-    return max(raw_return, -OVERNIGHT_STOP_PCT) - SLIPPAGE * 2
+    return max(raw_return, -params["overnight_stop_pct"]) - SLIPPAGE * 2
 
 
 # ---------------------------------------------------------------------------
@@ -166,12 +175,14 @@ def _simulate_overnight_ext(result: dict, df_etf_next: pd.DataFrame) -> float:
 def _run(rvol_threshold: float, trading_dates,
          rvol_by_underlying: dict[str, dict[dt.date, float]],
          df_15m_by_underlying: dict[str, pd.DataFrame],
-         df_15m_by_etf: dict[str, pd.DataFrame]) -> tuple[list, list, list]:
+         df_15m_by_etf: dict[str, pd.DataFrame],
+         params: dict) -> tuple[list, list, list]:
     """
     Returns (intraday_daily_returns, extension_daily_returns, trade_log).
     intraday_daily_returns: return for each day from the ORB trade (force-flat version)
     extension_daily_returns: ADDITIONAL overnight return for days where extension qualifies
     """
+    extend_profit_min = params["extend_profit_min"]
     intraday_returns  = []
     extension_returns = []
     trade_log         = []
@@ -200,7 +211,7 @@ def _run(rvol_threshold: float, trading_dates,
         pair      = ETF_UNIVERSE[best_underlying]
         etf_sym   = pair["bull"] if sig["direction"] == "bull" else pair["bear"]
         etf_today = _session(df_15m_by_etf[etf_sym], date)
-        result    = _simulate(etf_today)
+        result    = _simulate(etf_today, params)
         if result is None:
             intraday_returns.append(0.0)
             extension_returns.append(0.0)
@@ -208,23 +219,22 @@ def _run(rvol_threshold: float, trading_dates,
 
         intraday_returns.append(result["net"])
 
-        # Overnight extension: qualify if profitable at extend bar and not stopped intraday
         ext_return = 0.0
         p_ext = result.get("profit_at_extend_bar")
         if (p_ext is not None
-                and p_ext >= EXTEND_PROFIT_MIN
+                and p_ext >= extend_profit_min
                 and not result["stopped"]
                 and i + 1 < len(trading_dates)):
             next_date = trading_dates[i + 1]
             etf_next  = _session(df_15m_by_etf[etf_sym], next_date)
-            ext_return = _simulate_overnight_ext(result, etf_next)
+            ext_return = _simulate_overnight_ext(result, etf_next, params)
 
         extension_returns.append(ext_return)
         trade_log.append({
             "date": date, "underlying": best_underlying, "etf": etf_sym,
             "direction": sig["direction"], "rvol": best_rvol,
             "net": result["net"], "exit_reason": result["exit_reason"],
-            "extended": p_ext is not None and p_ext >= EXTEND_PROFIT_MIN and not result["stopped"],
+            "extended": p_ext is not None and p_ext >= extend_profit_min and not result["stopped"],
             "ext_return": ext_return,
         })
 
@@ -255,7 +265,9 @@ def _build_sma_series(df_1d: pd.DataFrame) -> dict[dt.date, str | None]:
 
 def _run_overnight(trading_dates,
                    df_15m_bull: pd.DataFrame, df_15m_bear: pd.DataFrame,
-                   sma_direction: dict[dt.date, str | None]) -> tuple[list, list]:
+                   sma_direction: dict[dt.date, str | None],
+                   params: dict) -> tuple[list, list]:
+    overnight_stop_pct = params["overnight_stop_pct"]
     daily_returns = [0.0] * len(trading_dates)
     trade_log     = []
     for i, date in enumerate(trading_dates):
@@ -276,7 +288,7 @@ def _run_overnight(trading_dates,
         entry_price = float(today_etf.iloc[-1]["close"])
         exit_price  = float(next_etf.iloc[0]["close"])
         raw_return  = (exit_price - entry_price) / entry_price
-        net_return  = max(raw_return, -OVERNIGHT_STOP_PCT) - SLIPPAGE * 2
+        net_return  = max(raw_return, -overnight_stop_pct) - SLIPPAGE * 2
         daily_returns[i] += net_return
         trade_log.append({
             "date": date, "next_date": next_date, "etf": etf_sym,
@@ -393,69 +405,112 @@ def _stat_tests(daily_returns: list, trade_log: list, label: str, n_bootstrap: i
 # Main
 # ---------------------------------------------------------------------------
 
-def run_backtest() -> None:
-    print(f"Fetching 15-min bars for 4 underlyings + 8 ETFs  {BACKTEST_START} → {BACKTEST_END} ...")
+def _t_stat_from_trades(trade_returns: list) -> tuple[float, float]:
+    """Returns (t_stat, p_value_one_sided) for trade returns vs 0."""
+    if len(trade_returns) < 5:
+        return float("nan"), float("nan")
+    t_stat, p_two = scipy_stats.ttest_1samp(trade_returns, popmean=0.0)
+    p_one = p_two / 2 if t_stat > 0 else 1.0 - p_two / 2
+    return float(t_stat), float(p_one)
+
+
+def run_backtest(
+    params_override: dict | None = None,
+    start_date: dt.date | None = None,
+    end_date: dt.date | None = None,
+) -> dict:
+    """
+    Run the backtest and return a metrics dict.
+
+    params_override: if provided, use these values instead of params.json defaults.
+                     Runs only the specified rvol_threshold (no sweep).
+    start_date / end_date: filter trading days (for walk-forward splits).
+    Returns dict with keys: t_stat, p_value, mean_return, std_return, n_trades,
+                             sharpe, cum_return, win_rate, trade_log.
+    """
+    params = {**_default_params(), **(params_override or {})}
+    override_mode = params_override is not None
+    thresholds = [params["rvol_threshold"]] if override_mode else RVOL_THRESHOLDS
+
+    effective_start = start_date or BACKTEST_START
+    effective_end   = end_date or BACKTEST_END
+
+    if not override_mode:
+        print(f"Fetching 15-min bars for 4 underlyings + 8 ETFs  {BACKTEST_START} → {BACKTEST_END} ...")
 
     df_15m_by_underlying: dict[str, pd.DataFrame] = {}
     df_15m_by_etf:        dict[str, pd.DataFrame] = {}
     for underlying, pair in ETF_UNIVERSE.items():
-        print(f"  Loading {underlying} ...", flush=True)
+        if not override_mode:
+            print(f"  Loading {underlying} ...", flush=True)
         df_15m_by_underlying[underlying] = _load(underlying)
         for sym in (pair["bull"], pair["bear"]):
             if sym not in df_15m_by_etf:
-                print(f"  Loading {sym} ...", flush=True)
+                if not override_mode:
+                    print(f"  Loading {sym} ...", flush=True)
                 df_15m_by_etf[sym] = _load(sym)
 
-    print(f"  Loading QQQ 1d bars for overnight SMA ...", flush=True)
+    if not override_mode:
+        print(f"  Loading QQQ 1d bars for overnight SMA ...", flush=True)
     df_1d_qqq = _load(UNDERLYING, interval="1d")
 
-    trading_dates = sorted(df_15m_by_underlying[UNDERLYING]["date"].unique())
-    n_days        = len(trading_dates)
-    print(f"\n{n_days} trading days. Pre-computing RVOL for all underlyings ...")
+    all_trading_dates = sorted(df_15m_by_underlying[UNDERLYING]["date"].unique())
+    trading_dates = [d for d in all_trading_dates
+                     if effective_start <= d <= effective_end]
+    n_days = len(trading_dates)
+
+    if not override_mode:
+        print(f"\n{n_days} trading days. Pre-computing RVOL for all underlyings ...")
 
     rvol_by_underlying: dict[str, dict[dt.date, float]] = {}
     for u in ALL_UNDERLYINGS:
         rvol_by_underlying[u] = _build_rvol_series(df_15m_by_underlying[u])
 
     sma_direction = _build_sma_series(df_1d_qqq)
-    print("Running sweep ...\n")
+    if not override_mode:
+        print("Running sweep ...\n")
 
     bm_return = None
-    try:
-        df_bm = get_bars(BULL_SYMBOL, BACKTEST_START, BACKTEST_END + dt.timedelta(days=1), interval="1d")
-        bm_return = float(df_bm["close"].iloc[-1]) / float(df_bm["close"].iloc[0]) - 1
-    except Exception:
-        pass
+    if not override_mode:
+        try:
+            df_bm = get_bars(BULL_SYMBOL, BACKTEST_START, BACKTEST_END + dt.timedelta(days=1), interval="1d")
+            bm_return = float(df_bm["close"].iloc[-1]) / float(df_bm["close"].iloc[0]) - 1
+        except Exception:
+            pass
 
     hdr = f"{'RVOL':>5}  {'Trades':>7}  {'% days':>6}  {'WinRate':>8}  {'PF':>5}  {'Sharpe':>7}  {'Cumul':>8}"
 
     # --- Intraday-only sweep ---
-    print("INTRADAY ONLY (force-flat at session end)")
-    print(hdr)
-    print("-" * len(hdr))
+    if not override_mode:
+        print("INTRADAY ONLY (force-flat at session end)")
+        print(hdr)
+        print("-" * len(hdr))
 
     best_thresh, best_sharpe = None, -99.0
     all_results: dict = {}
-    for thresh in RVOL_THRESHOLDS:
+    for thresh in thresholds:
         intra_ret, ext_ret, trades = _run(thresh, trading_dates, rvol_by_underlying,
-                                           df_15m_by_underlying, df_15m_by_etf)
+                                           df_15m_by_underlying, df_15m_by_etf, params)
         m = _metrics(intra_ret, trades, n_days)
         all_results[thresh] = (m, trades, intra_ret, ext_ret)
         sh = m["sharpe"] if m["sharpe"] is not None else -99.0
-        sharpe_s = f"{m['sharpe']:>7.2f}" if m["sharpe"] is not None else "    N/A"
-        print(f"{thresh:>5.1f}x  {m['n']:>7}  {m['pct_days']:>6.0%}  "
-              f"{m['win_rate']:>8.1%}  {m['pf']:>5.2f}  {sharpe_s}  {m['cum']:>+8.2%}")
+        if not override_mode:
+            sharpe_s = f"{m['sharpe']:>7.2f}" if m["sharpe"] is not None else "    N/A"
+            print(f"{thresh:>5.1f}x  {m['n']:>7}  {m['pct_days']:>6.0%}  "
+                  f"{m['win_rate']:>8.1%}  {m['pf']:>5.2f}  {sharpe_s}  {m['cum']:>+8.2%}")
         if sh > best_sharpe:
             best_sharpe, best_thresh = sh, thresh
 
     # --- Intraday + overnight extension sweep ---
-    print(f"\nINTRADAY + OVERNIGHT EXTENSION (extend when profitable >= {EXTEND_PROFIT_MIN:.1%} at 2:30pm)")
-    print(hdr)
-    print("-" * len(hdr))
+    extend_profit_min = params["extend_profit_min"]
+    if not override_mode:
+        print(f"\nINTRADAY + OVERNIGHT EXTENSION (extend when profitable >= {extend_profit_min:.1%} at 2:30pm)")
+        print(hdr)
+        print("-" * len(hdr))
 
     best_ext_thresh, best_ext_sharpe = None, -99.0
     all_ext_results: dict = {}
-    for thresh in RVOL_THRESHOLDS:
+    for thresh in thresholds:
         intra_ret = all_results[thresh][2]
         ext_ret   = all_results[thresh][3]
         trades    = all_results[thresh][1]
@@ -464,10 +519,11 @@ def run_backtest() -> None:
         m = _metrics(combined, trades, n_days)
         all_ext_results[thresh] = (m, trades, combined)
         sh = m["sharpe"] if m["sharpe"] is not None else -99.0
-        sharpe_s = f"{m['sharpe']:>7.2f}" if m["sharpe"] is not None else "    N/A"
-        print(f"{thresh:>5.1f}x  {m['n']:>7}  {m['pct_days']:>6.0%}  "
-              f"{m['win_rate']:>8.1%}  {m['pf']:>5.2f}  {sharpe_s}  {m['cum']:>+8.2%}  "
-              f"({n_ext} extended overnight)")
+        if not override_mode:
+            sharpe_s = f"{m['sharpe']:>7.2f}" if m["sharpe"] is not None else "    N/A"
+            print(f"{thresh:>5.1f}x  {m['n']:>7}  {m['pct_days']:>6.0%}  "
+                  f"{m['win_rate']:>8.1%}  {m['pf']:>5.2f}  {sharpe_s}  {m['cum']:>+8.2%}  "
+                  f"({n_ext} extended overnight)")
         if sh > best_ext_sharpe:
             best_ext_sharpe, best_ext_thresh = sh, thresh
 
@@ -477,17 +533,19 @@ def run_backtest() -> None:
         df_15m_by_etf[BULL_SYMBOL],
         df_15m_by_etf[BEAR_SYMBOL],
         sma_direction,
+        params,
     )
     om = _metrics(overnight_ret, overnight_trades, n_days)
-    sharpe_s = f"{om['sharpe']:>7.2f}" if om["sharpe"] is not None else "    N/A"
-    print(f"\nMACRO OVERNIGHT only (before NFP/FOMC/CPI)")
-    print(hdr)
-    print("-" * len(hdr))
-    print(f"{'N/A':>5}   {om['n']:>7}  {om['pct_days']:>6.0%}  "
-          f"{om['win_rate']:>8.1%}  {om['pf']:>5.2f}  {sharpe_s}  {om['cum']:>+8.2%}")
+    if not override_mode:
+        sharpe_s = f"{om['sharpe']:>7.2f}" if om["sharpe"] is not None else "    N/A"
+        print(f"\nMACRO OVERNIGHT only (before NFP/FOMC/CPI)")
+        print(hdr)
+        print("-" * len(hdr))
+        print(f"{'N/A':>5}   {om['n']:>7}  {om['pct_days']:>6.0%}  "
+              f"{om['win_rate']:>8.1%}  {om['pf']:>5.2f}  {sharpe_s}  {om['cum']:>+8.2%}")
 
     # --- Best combined ---
-    if best_ext_thresh is not None:
+    if best_ext_thresh is not None and not override_mode:
         _, _, combined_intra_ext = all_ext_results[best_ext_thresh]
         combined_all = [a + b for a, b in zip(combined_intra_ext, overnight_ret)]
         all_trades   = all_results[best_ext_thresh][1] + overnight_trades
@@ -499,34 +557,58 @@ def run_backtest() -> None:
         print(f"{best_ext_thresh:>5.1f}x  {cm['n']:>7}  {cm['pct_days']:>6.0%}  "
               f"{cm['win_rate']:>8.1%}  {cm['pf']:>5.2f}  {sharpe_s}  {cm['cum']:>+8.2%}")
 
-    if bm_return is not None:
-        print(f"\n{BULL_SYMBOL} buy-and-hold: {bm_return:+.2%}")
+    if not override_mode:
+        if bm_return is not None:
+            print(f"\n{BULL_SYMBOL} buy-and-hold: {bm_return:+.2%}")
 
-    if best_thresh is not None and all_results[best_thresh][1]:
-        trades = all_results[best_thresh][1]
-        print(f"\nBest intraday threshold: RVOL >= {best_thresh}x  (by Sharpe)")
-        print("Top 5 intraday trades:")
-        for t in sorted(trades, key=lambda x: x["net"], reverse=True)[:5]:
-            print(f"  {t['date']}  {t['direction']:4}  {t['underlying']:4} → {t['etf']:4}  "
-                  f"RVOL={t['rvol']:.1f}x  net={t['net']:+.2%}  "
-                  f"{'EXTENDED' if t.get('extended') else t['exit_reason']}")
+        if best_thresh is not None and all_results[best_thresh][1]:
+            trades = all_results[best_thresh][1]
+            print(f"\nBest intraday threshold: RVOL >= {best_thresh}x  (by Sharpe)")
+            print("Top 5 intraday trades:")
+            for t in sorted(trades, key=lambda x: x["net"], reverse=True)[:5]:
+                print(f"  {t['date']}  {t['direction']:4}  {t['underlying']:4} → {t['etf']:4}  "
+                      f"RVOL={t['rvol']:.1f}x  net={t['net']:+.2%}  "
+                      f"{'EXTENDED' if t.get('extended') else t['exit_reason']}")
 
-    if overnight_trades:
-        print("\nTop 5 macro overnight trades:")
-        for t in sorted(overnight_trades, key=lambda x: x["net"], reverse=True)[:5]:
-            print(f"  {t['date']}→{t['next_date']}  {t['direction']:4}  {t['etf']:4}  net={t['net']:+.2%}")
+        if overnight_trades:
+            print("\nTop 5 macro overnight trades:")
+            for t in sorted(overnight_trades, key=lambda x: x["net"], reverse=True)[:5]:
+                print(f"  {t['date']}→{t['next_date']}  {t['direction']:4}  {t['etf']:4}  net={t['net']:+.2%}")
 
-    # --- Statistical significance tests on the best configurations ---
-    if best_thresh is not None:
-        intra_ret = all_results[best_thresh][2]
-        trades    = all_results[best_thresh][1]
-        _stat_tests(intra_ret, trades, f"INTRADAY ONLY, RVOL >= {best_thresh}x")
+        # Statistical significance tests on the best configurations
+        if best_thresh is not None:
+            intra_ret = all_results[best_thresh][2]
+            trades    = all_results[best_thresh][1]
+            _stat_tests(intra_ret, trades, f"INTRADAY ONLY, RVOL >= {best_thresh}x")
 
-    if best_ext_thresh is not None:
-        _, _, combined_ext = all_ext_results[best_ext_thresh]
-        trades_ext = all_results[best_ext_thresh][1]
-        _stat_tests(combined_ext, trades_ext,
-                    f"INTRADAY + OVERNIGHT EXTENSION, RVOL >= {best_ext_thresh}x")
+        if best_ext_thresh is not None:
+            _, _, combined_ext = all_ext_results[best_ext_thresh]
+            trades_ext = all_results[best_ext_thresh][1]
+            _stat_tests(combined_ext, trades_ext,
+                        f"INTRADAY + OVERNIGHT EXTENSION, RVOL >= {best_ext_thresh}x")
+
+    # --- Return metrics dict ---
+    result_thresh = best_thresh or thresholds[0]
+    result_trades = all_results[result_thresh][1]
+    result_ret    = all_results[result_thresh][2]
+    trade_returns = [t["net"] for t in result_trades]
+    t_stat, p_value = _t_stat_from_trades(trade_returns)
+    mean_r = statistics.mean(trade_returns) if trade_returns else 0.0
+    std_r  = statistics.stdev(trade_returns) if len(trade_returns) >= 2 else 0.0
+    m      = _metrics(result_ret, result_trades, n_days)
+    return {
+        "t_stat":      t_stat,
+        "p_value":     p_value,
+        "mean_return": mean_r,
+        "std_return":  std_r,
+        "n_trades":    len(result_trades),
+        "sharpe":      m["sharpe"],
+        "cum_return":  m["cum"],
+        "win_rate":    m["win_rate"],
+        "trade_log":   result_trades,
+        "rvol_threshold": result_thresh,
+        "n_days":      n_days,
+    }
 
 
 if __name__ == "__main__":
